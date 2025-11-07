@@ -1,0 +1,367 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             Int       @id @default(autoincrement())
+  name           String?
+  email          String?   @unique
+  emailVerified  DateTime?
+  password       String?
+  role           Role      @default(CUSTOMER_OWNER)
+  image          String?
+  accounts       Account[]
+  sessions       Session[]
+  carts          Cart[]      // <-- agregar esta línea
+  orders         Order[]     // <-- agregar esta línea
+  reviews        Review[]    // <-- agregar esta línea
+  addresses      Address[]   // <-- agregar esta línea
+  storesOwned    Store[]     @relation("OwnerStores")  // <-- agregar para la relación con Store
+}
+
+model Account {
+  id                 String   @id @default(cuid())
+  userId             Int
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?
+  access_token       String?
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?
+  session_state      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       Int
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  slug     String    @unique
+  image    String?
+  products Product[]
+  homeSections HomeSection[]
+}
+
+model Product {
+  id            Int            @id @default(autoincrement())
+  store         Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeId       Int
+  title         String
+  slug          String         @unique
+  description   String
+  priceCents    Int
+  currency      String         @default("ARS")
+  inStock       Int            @default(0)
+  isActive      Boolean        @default(true)
+  weightGrams   Int?
+  lengthCm      Float?
+  widthCm       Float?
+  heightCm      Float?
+  imagesJson    Json?
+  category      Category?      @relation(fields: [categoryId], references: [id])
+  categoryId    Int?
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+  reviews       Review[]
+  variants      ProductVariant[]   // 👈 nuevas variantes
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([storeId, slug])
+}
+
+model ProductVariant {
+  id           Int       @id @default(autoincrement())
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId    Int
+
+  name         String?          // ej: "Rojo / M"
+  sku          String?          // opcional, por si manejás stock por SKU
+  priceCents   Int?             // opcional, si querés precio diferente del principal
+  inStock      Int              @default(0)
+  isActive     Boolean          @default(true)
+
+  // Atributos dinámicos (JSON flexible)
+  attributes   Json?            // ej: { "color": "Rojo", "talle": "M" }
+  cartItems    CartItem[]
+  images       Json?          // imagen específica de la variante
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+}
+
+model Cart {
+  id        Int        @id @default(autoincrement())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    Int        @unique
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CartItem {
+  id        Int     @id @default(autoincrement())
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  cartId    Int
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId Int
+  variant   ProductVariant? @relation(fields: [variantId], references: [id])
+  variantId Int?
+  quantity  Int     @default(1)
+
+  @@unique([cartId, productId, variantId])
+}
+
+model Order {
+  id          Int         @id @default(autoincrement())
+  user        User        @relation(fields: [userId], references: [id])
+  userId      Int
+  totalCents  Int
+  currency    String      @default("ARS")
+  status      OrderStatus @default(PENDING)
+  payment     Payment?
+  subOrders   StoreOrder[]
+  address     Address?    @relation(fields: [addressId], references: [id])
+  addressId   Int?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model StoreOrder {
+  id               Int                  @id @default(autoincrement())
+  order            Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId          Int
+  store            Store                @relation(fields: [storeId], references: [id])
+  storeId          Int
+  items            OrderItem[]
+  shippingMethod   StoreShippingMethod? @relation(fields: [shippingMethodId], references: [id])
+  shippingMethodId Int?
+  shippingPriceCents Int?
+  subtotalCents    Int
+  totalCents       Int
+  status           OrderStatus @default(PENDING)
+  payout           Payout?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model OrderItem {
+  id             Int         @id @default(autoincrement())
+  storeOrder     StoreOrder  @relation(fields: [storeOrderId], references: [id], onDelete: Cascade)
+  storeOrderId   Int
+  product        Product     @relation(fields: [productId], references: [id])
+  productId      Int
+  variantId     Int?        // ✅ Agregar este campo
+  variantName   String? 
+  quantity       Int
+  priceCents     Int
+  title          String
+}
+
+model Payment {
+  id          Int      @id @default(autoincrement())
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId     Int      @unique
+  provider    String   @default("stripe")
+  providerId  String
+  amountCents Int
+  status      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Payout {
+  id          Int          @id @default(autoincrement())
+  store       Store        @relation(fields: [storeId], references: [id])
+  storeId     Int
+  storeOrder  StoreOrder?  @relation(fields: [storeOrderId], references: [id])
+  storeOrderId Int? @unique
+  amountCents Int
+  status      String       @default("pending")
+  createdAt   DateTime     @default(now())
+  paidAt      DateTime?
+}
+
+model Review {
+  id        Int      @id @default(autoincrement())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    Int
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId Int
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, productId])
+}
+
+model Address {
+  id         Int      @id @default(autoincrement())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     Int
+  fullName   String
+  street     String
+  city       String
+  state      String
+  postalCode String
+  country    String
+  phone      String?
+  isDefault  Boolean  @default(false)
+  orders     Order[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Store {
+  id              Int                   @id @default(autoincrement())
+  owner           User                  @relation("OwnerStores", fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerId         Int
+  name            String
+  slug            String                @unique
+  description     String?
+  logo            String?
+  products        Product[]
+  storeOrders     StoreOrder[]
+  shippingMethods StoreShippingMethod[]
+  shippingMethodId  Int?                  @unique
+  payouts         Payout[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+}
+
+//
+// 🔹 Envíos
+//
+enum ShippingMethodType {
+  PICKUP
+  FREE
+  FLAT_RATE
+  CORREO_ARG
+  OCA
+}
+
+enum CoverageType {
+  NATIONAL
+  REGIONAL
+}
+
+model StoreShippingMethod {
+  id             Int               @id @default(autoincrement())
+  store          Store?            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeId        Int     
+  type           ShippingMethodType
+  name           String
+  active         Boolean           @default(true)
+  coverageType   CoverageType      @default(NATIONAL)
+  zones          ShippingZoneRate[]
+  storeOrders    StoreOrder[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+}
+
+model ShippingZoneRate {
+  id               Int                 @id @default(autoincrement())
+  shippingMethod   StoreShippingMethod @relation(fields: [shippingMethodId], references: [id], onDelete: Cascade)
+  shippingMethodId Int
+  province         String
+  priceCents       Int
+}
+
+model SiteConfig {
+  id          Int      @id @default(autoincrement())
+  key         String   @unique
+  value       String
+  description String?
+  category    String
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("site_config")
+}
+
+model HomeSection {
+  id          Int               @id @default(autoincrement())
+  type        SectionType
+  title       String
+  subtitle    String?
+  order       Int
+  active      Boolean           @default(true)
+  config      Json?
+  
+  productType ProductSectionType?
+  categoryId  Int?
+  category    Category?         @relation(fields: [categoryId], references: [id])
+  
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@map("home_sections")
+}
+
+model HeaderSlider {
+  id          Int      @id @default(autoincrement())
+  title       String
+  subtitle    String?
+  image       String
+  buttonText  String?
+  buttonLink  String?
+  active      Boolean  @default(true)
+  order       Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("header_sliders")
+}
+
+//
+// 🔹 Enums
+//
+
+enum SectionType {
+  PRODUCT_SLIDER
+  PROMOTION_GRID
+}
+
+enum ProductSectionType {
+  BEST_SELLERS
+  ON_SALE
+  FEATURED
+  CATEGORY
+}
+
+enum Role {
+  ADMIN
+  CUSTOMER_OWNER
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
